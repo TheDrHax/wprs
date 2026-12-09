@@ -248,9 +248,10 @@ impl XdgShellHandler for WprsServerState {
             surface_state.role = Some(Role::XdgPopup(popup_state));
         });
 
-        // TODO: this sometimes sends duplicate configures and causes "The popup
-        // positioner is not reactive" errors, but without this popups break
-        // completely.
+        // Clients only commit after being sent a configure, and the client-side
+        // mirror popup is only created after that commit, so the initial
+        // configure must be sent here. The duplicate configure relayed back is
+        // skipped in handle_popup_configure.
         popup.send_configure().log_and_ignore(loc!());
     }
 
@@ -754,14 +755,18 @@ pub fn commit_impl(
         .unwrap();
     let prev_without_buffer = surface_state.clone_without_buffer();
 
-    if matches!(surface_data.role, Some("subsurface")) && surface_state.role.is_none() {
-        // TODO: figure out why some subsurfaces don't have parents. Probably a
-        // race condition related to commits and other events.
-        // let parent = parent.unwrap();  // every subsurface has a parent
+    if matches!(surface_data.role, Some("subsurface")) {
+        // Always re-apply the current parent: clients need to learn when a
+        // subsurface has been reparented (e.g. when a client pools a menu
+        // content surface and reuses it under a new popup). Relaying a stale
+        // parent makes clients mirror the content under a destroyed parent,
+        // rendering it invisible.
         if let Some(parent) = parent {
             surface_state.role = Some(Role::SubSurface(SubSurfaceState::new(&parent)));
-        } else {
-            debug!("NO PARENT FOR SUBSURFACE {:?}", surface_state)
+        } else if surface_state.role.is_none() {
+            // TODO: figure out why some subsurfaces don't have parents. Probably a
+            // race condition related to commits and other events.
+            debug!("NO PARENT FOR SUBSURFACE {:?}", surface_state);
         }
     }
 

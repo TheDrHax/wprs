@@ -76,6 +76,7 @@ use crate::serialization::wayland::SurfaceRequest;
 use crate::serialization::wayland::SurfaceRequestPayload;
 use crate::serialization::wayland::WlSurfaceId;
 use crate::serialization::xdg_shell::PopupConfigure;
+use crate::serialization::xdg_shell::PopupConfigureKind;
 use crate::serialization::xdg_shell::PopupEvent;
 use crate::serialization::xdg_shell::ToplevelConfigure;
 use crate::serialization::xdg_shell::ToplevelEvent;
@@ -547,6 +548,18 @@ impl WprsServerState {
             .map(|surface| {
                 let surface_id = WlSurfaceId::new(surface.wl_surface());
                 debug!("matched surface {surface_id:?}");
+
+                // new_popup already sent the initial configure, and the backend
+                // compositor resolves the same geometry from the mirrored
+                // positioner, so relaying it again is both redundant and
+                // illegal for non-reactive positioners.
+                if matches!(configure.kind, PopupConfigureKind::Initial)
+                    && surface.is_initial_configure_sent()
+                {
+                    debug!("ignoring redundant initial configure for {surface_id:?}");
+                    return;
+                }
+
                 surface.with_pending_state(|ref mut state| {
                     state.geometry = Rectangle::new(
                         configure.position.into(),

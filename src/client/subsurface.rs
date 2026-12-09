@@ -210,7 +210,22 @@ impl RemoteSubSurface {
         qh: &QueueHandle<WprsClientState>,
         object_bimap: &mut ObjectBimap,
     ) -> Result<()> {
-        let surface = surfaces.get_mut(&surface_id).location(loc!())?;
+        // A wl_subsurface can't be reparented. If an existing role points at
+        // a different parent, destroy the whole mirror so the state relayed
+        // for the new parent can recreate it from scratch.
+        if let Some(surface) = surfaces.get(&surface_id)
+            && let Some(Role::SubSurface(subsurface)) = surface.role.as_ref()
+            && subsurface.parent != parent_id
+        {
+            surfaces.remove(&surface_id);
+        }
+
+        let surface = surfaces
+            .entry(surface_id)
+            .or_insert_with_result(|| {
+                RemoteSurface::new(client_id, surface_id, compositor, qh, object_bimap)
+            })
+            .location(loc!())?;
         if surface.role.is_some() {
             return Ok(());
         }

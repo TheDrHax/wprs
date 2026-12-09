@@ -205,6 +205,30 @@ impl WprsClientState {
                 .z_ordered_children
                 .retain(|child| child.id != surface.id);
         }
+
+        // A wl_subsurface can't outlive its parent: cascading the destroy to
+        // all mirror surfaces that are subsurfaces of the destroyed surface
+        // prevents orphaned roles (e.g. a pooled menu content subsurface
+        // still pointing at a destroyed popup mirror, which would render
+        // nothing when reused by the next popup). The next relay from the
+        // server recreates the children under their new parent.
+        let mut queue = vec![surface_id];
+        while let Some(current) = queue.pop() {
+            let children: Vec<WlSurfaceId> = client
+                .surfaces
+                .iter()
+                .filter(|(_, surface)| {
+                    matches!(&surface.role, Some(Role::SubSurface(subsurface)) if subsurface.parent == current)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+
+            for child in children {
+                client.surfaces.remove(&child);
+                queue.push(child);
+            }
+        }
+
         Ok(())
     }
 
